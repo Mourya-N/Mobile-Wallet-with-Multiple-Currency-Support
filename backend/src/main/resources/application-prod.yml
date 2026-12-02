@@ -1,4 +1,6 @@
 novapay:
+  docs:
+    enabled: false
   security:
     cookie:
       secure: true
@@ -8,6 +10,11 @@ novapay:
       allow-dev-fallback: false
     razorpay:
       sandbox-mode: false
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
 logging:
   level:
     root: INFO

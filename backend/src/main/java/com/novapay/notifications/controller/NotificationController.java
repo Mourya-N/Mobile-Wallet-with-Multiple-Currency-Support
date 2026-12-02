@@ -26,7 +26,8 @@ public class NotificationController {
             @AuthenticationPrincipal NovapayUserPrincipal principal,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(notificationService.list(principal.userId(), page, size));
+        return ApiResponse.ok(notificationService.list(
+                principal.userId(), PageResponse.clampPage(page), PageResponse.clampSize(size)));
     }
 
     @GetMapping("/unread-count")

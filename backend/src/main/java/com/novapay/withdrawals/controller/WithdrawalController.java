@@ -25,7 +25,8 @@ public class WithdrawalController {
             @AuthenticationPrincipal NovapayUserPrincipal principal,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(withdrawalService.listUserWithdrawals(principal.userId(), page, size));
+        return ApiResponse.ok(withdrawalService.listUserWithdrawals(
+                principal.userId(), PageResponse.clampPage(page), PageResponse.clampSize(size)));
     }
 
     @PostMapping

@@ -6,9 +6,11 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-novapay_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-novapay_dev_password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - novapay_pgdata:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-novapay_user} -d ${DB_NAME:-novapay_db}"]
       interval: 5s
@@ -18,7 +20,9 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -28,7 +32,9 @@ services:
   kafka:
     image: apache/kafka:3.7.0
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
+    security_opt:
+      - no-new-privileges:true
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -55,7 +61,14 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-novapay_db}
@@ -82,7 +95,9 @@ services:
     depends_on:
       - backend
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   novapay_pgdata:

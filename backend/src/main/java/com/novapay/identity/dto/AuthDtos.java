@@ -68,6 +68,10 @@ public final class AuthDtos {
             @NotBlank @Pattern(regexp = "\\d{6}") String code
     ) {}
 
+    public record MfaEnableResponse(
+            List<String> recoveryCodes
+    ) {}
+
     public record SessionView(
             UUID id,
             String userAgent,

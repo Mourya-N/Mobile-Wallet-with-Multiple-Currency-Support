@@ -105,7 +105,7 @@ public class AdminController {
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        var pageable = PageRequest.of(page, size);
+        var pageable = PageRequest.of(PageResponse.clampPage(page), PageResponse.clampSize(size));
         var users = (search == null || search.isBlank())
                 ? userRepository.findAll(pageable)
                 : userRepository.findByEmailContainingIgnoreCaseOrFullNameContainingIgnoreCase(search.trim(), search.trim(), pageable);
@@ -138,7 +138,7 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(PageResponse.from(
-                finTxRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size)).map(transactionService::toView)
+                finTxRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(PageResponse.clampPage(page), PageResponse.clampSize(size))).map(transactionService::toView)
         ));
     }
 
@@ -147,7 +147,7 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(PageResponse.from(
-                depositRepository.findByStatusOrderByCreatedAtDesc("FAILED", PageRequest.of(page, size)).map(depositService::toView)
+                depositRepository.findByStatusOrderByCreatedAtDesc("FAILED", PageRequest.of(PageResponse.clampPage(page), PageResponse.clampSize(size))).map(depositService::toView)
         ));
     }
 
@@ -156,9 +156,10 @@ public class AdminController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        var pageable = PageRequest.of(PageResponse.clampPage(page), PageResponse.clampSize(size));
         var p = (status == null || status.isBlank())
-                ? withdrawalRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size))
-                : withdrawalRepository.findByStatusOrderByCreatedAtDesc(status.trim().toUpperCase(), PageRequest.of(page, size));
+                ? withdrawalRepository.findAllByOrderByCreatedAtDesc(pageable)
+                : withdrawalRepository.findByStatusOrderByCreatedAtDesc(status.trim().toUpperCase(), pageable);
         return ApiResponse.ok(PageResponse.from(p.map(withdrawalService::toView)));
     }
 
@@ -190,7 +191,7 @@ public class AdminController {
     public ApiResponse<PageResponse<AuditLog>> listAuditLogs(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "30") int size) {
-        return ApiResponse.ok(PageResponse.from(auditLogRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size))));
+        return ApiResponse.ok(PageResponse.from(auditLogRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(PageResponse.clampPage(page), PageResponse.clampSize(size)))));
     }
 
     @GetMapping("/configs")

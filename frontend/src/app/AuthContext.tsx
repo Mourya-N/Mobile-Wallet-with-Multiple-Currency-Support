@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiClient, setAccessToken } from '../services/apiClient';
 import { ApiResponse, AuthResponse, AuthUser } from '../types/api';
 
@@ -21,6 +22,7 @@ const AuthContext = createContext<AuthContextValue>({
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -79,9 +81,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setAccessToken(null);
       setUser(null);
+      queryClient.clear();
       applyTheme('light');
     }
-  }, []);
+  }, [queryClient]);
 
   const isAdmin = !!user?.roles?.includes('ROLE_ADMIN');
 

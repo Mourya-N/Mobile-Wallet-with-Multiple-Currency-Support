@@ -34,17 +34,31 @@ public class TotpService {
     }
 
     public boolean verifyCode(String base32Secret, String code) {
+        return verifyCodeWithBucket(base32Secret, code, null).isPresent();
+    }
+
+    /**
+     * Verifies a 6-digit TOTP code and enforces replay protection against lastUsedBucket.
+     * Returns the matched time bucket if valid and strictly newer than lastUsedBucket.
+     */
+    public java.util.OptionalLong verifyCodeWithBucket(String base32Secret, String code, Long lastUsedBucket) {
         if (base32Secret == null || code == null || !code.matches("\\d{6}")) {
-            return false;
+            return java.util.OptionalLong.empty();
         }
         long currentBucket = Instant.now().getEpochSecond() / TIME_STEP_SECONDS;
         for (long offset = -1; offset <= 1; offset++) {
-            String candidate = generateCodeForBucket(base32Secret, currentBucket + offset);
-            if (candidate.equals(code)) {
-                return true;
+            long candidateBucket = currentBucket + offset;
+            if (lastUsedBucket != null && candidateBucket <= lastUsedBucket) {
+                continue;
+            }
+            String candidate = generateCodeForBucket(base32Secret, candidateBucket);
+            if (java.security.MessageDigest.isEqual(
+                    candidate.getBytes(StandardCharsets.UTF_8),
+                    code.getBytes(StandardCharsets.UTF_8))) {
+                return java.util.OptionalLong.of(candidateBucket);
             }
         }
-        return false;
+        return java.util.OptionalLong.empty();
     }
 
     public String generateCurrentCode(String base32Secret) {

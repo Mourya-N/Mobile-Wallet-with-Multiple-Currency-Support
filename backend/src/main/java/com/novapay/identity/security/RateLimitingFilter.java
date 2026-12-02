@@ -9,6 +9,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -30,10 +32,38 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (path.startsWith("/api/v1/auth/login") || path.startsWith("/api/v1/auth/register")
-                || path.startsWith("/api/v1/auth/forgot-password")) {
-            String clientIp = extractClientIp(request);
-            boolean allowed = rateLimitService.isAllowed("auth:" + clientIp + ":" + path, 30, Duration.ofMinutes(1));
+        String method = request.getMethod();
+        String clientIp = request.getRemoteAddr();
+
+        int limit = -1;
+        String bucket = null;
+
+        if (path.startsWith("/api/v1/auth/login")
+                || path.startsWith("/api/v1/auth/register")
+                || path.startsWith("/api/v1/auth/forgot-password")
+                || path.startsWith("/api/v1/auth/reset-password")
+                || path.startsWith("/api/v1/auth/verify-email")) {
+            limit = 20;
+            bucket = "auth:" + clientIp + ":" + path;
+        } else if (path.startsWith("/api/v1/auth/mfa") || path.equals("/api/v1/auth/refresh")) {
+            limit = 30;
+            bucket = "auth-mfa:" + identityOrIp(clientIp) + ":" + path;
+        } else if ("POST".equalsIgnoreCase(method) && (
+                path.startsWith("/api/v1/transfers")
+                        || path.startsWith("/api/v1/withdrawals")
+                        || path.startsWith("/api/v1/deposits")
+                        || path.startsWith("/api/v1/exchange/quotes")
+                        || path.startsWith("/api/v1/exchange/convert")
+                        || path.startsWith("/api/v1/beneficiaries"))) {
+            limit = 60;
+            bucket = "fin:" + identityOrIp(clientIp) + ":" + path;
+        } else if (path.startsWith("/api/v1/webhooks/")) {
+            limit = 120;
+            bucket = "webhook:" + clientIp;
+        }
+
+        if (limit > 0 && bucket != null) {
+            boolean allowed = rateLimitService.isAllowed(bucket, limit, Duration.ofMinutes(1));
             if (!allowed) {
                 response.setStatus(429);
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -46,11 +76,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+    private String identityOrIp(String fallbackIp) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof NovapayUserPrincipal principal) {
+            return principal.userId().toString();
         }
-        return request.getRemoteAddr();
+        return fallbackIp;
     }
 }

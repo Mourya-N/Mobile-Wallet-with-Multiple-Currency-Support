@@ -105,11 +105,19 @@ public class AuthController {
     }
 
     @PostMapping("/mfa/verify")
-    public ApiResponse<Void> verifyMfa(
+    public ApiResponse<MfaEnableResponse> verifyMfa(
             @AuthenticationPrincipal NovapayUserPrincipal principal,
             @Valid @RequestBody MfaVerifyRequest request) {
-        authService.verifyAndEnableMfa(principal.userId(), request.code());
-        return ApiResponse.ok("MFA enabled successfully", null);
+        return ApiResponse.ok("MFA enabled successfully. Store your recovery codes safely.",
+                authService.verifyAndEnableMfa(principal.userId(), request.code()));
+    }
+
+    @PostMapping("/mfa/recovery-codes/regenerate")
+    public ApiResponse<MfaEnableResponse> regenerateRecoveryCodes(
+            @AuthenticationPrincipal NovapayUserPrincipal principal,
+            @Valid @RequestBody MfaVerifyRequest request) {
+        return ApiResponse.ok("Recovery codes regenerated",
+                authService.regenerateRecoveryCodes(principal.userId(), request.code()));
     }
 
     @PostMapping("/mfa/disable")

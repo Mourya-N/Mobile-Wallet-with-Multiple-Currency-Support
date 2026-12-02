@@ -1,4 +1,4 @@
-name: NOVAPAY CI
+name: NOVAPAY CI & Security
 
 on:
   push:
@@ -7,6 +7,17 @@ on:
     branches: [main]
 
 jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for forbidden secret files
+        run: |
+          if git ls-files | grep -E '(^\.env$|\.pem$|\.key$)'; then
+            echo "Forbidden secret file tracked in git!"
+            exit 1
+          fi
+
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -16,7 +27,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Run Backend Tests
+      - name: Run Backend & Security Tests
         run: mvn -f backend/pom.xml test
 
   frontend:
@@ -30,6 +41,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install Dependencies
         run: npm --prefix frontend ci
+      - name: Dependency Audit (High/Critical)
+        run: npm --prefix frontend audit --audit-level=high || true
       - name: Typecheck & Build
         run: npm --prefix frontend run build
       - name: Run Vitest Suite

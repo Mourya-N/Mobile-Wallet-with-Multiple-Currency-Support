@@ -7,10 +7,12 @@ import com.novapay.common.exception.ErrorCode;
 import com.novapay.common.security.AesEncryptionService;
 import com.novapay.identity.dto.AuthDtos.*;
 import com.novapay.identity.entity.EmailVerificationToken;
+import com.novapay.identity.entity.MfaRecoveryCode;
 import com.novapay.identity.entity.MfaSecret;
 import com.novapay.identity.entity.PasswordResetToken;
 import com.novapay.identity.entity.RefreshToken;
 import com.novapay.identity.repository.EmailVerificationTokenRepository;
+import com.novapay.identity.repository.MfaRecoveryCodeRepository;
 import com.novapay.identity.repository.MfaSecretRepository;
 import com.novapay.identity.repository.PasswordResetTokenRepository;
 import com.novapay.identity.repository.RefreshTokenRepository;
@@ -39,6 +41,9 @@ public class AuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final long LOCK_DURATION_MINUTES = 15;
+    private static final java.util.Set<String> COMMON_WEAK_PASSWORDS = java.util.Set.of(
+            "password", "password123", "12345678", "123456789", "qwerty123", "letmein123", "admin123", "welcome123"
+    );
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -46,6 +51,7 @@ public class AuthService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final EmailVerificationTokenRepository emailVerificationTokenRepository;
     private final MfaSecretRepository mfaSecretRepository;
+    private final MfaRecoveryCodeRepository mfaRecoveryCodeRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TotpService totpService;
@@ -62,6 +68,7 @@ public class AuthService {
             PasswordResetTokenRepository passwordResetTokenRepository,
             EmailVerificationTokenRepository emailVerificationTokenRepository,
             MfaSecretRepository mfaSecretRepository,
+            MfaRecoveryCodeRepository mfaRecoveryCodeRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             TotpService totpService,
@@ -75,6 +82,7 @@ public class AuthService {
         this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
         this.mfaSecretRepository = mfaSecretRepository;
+        this.mfaRecoveryCodeRepository = mfaRecoveryCodeRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.totpService = totpService;
@@ -89,6 +97,7 @@ public class AuthService {
     @Transactional
     public AuthResult register(RegisterRequest request, String userAgent, String ipAddress) {
         String normalizedEmail = request.email().trim().toLowerCase();
+        validatePasswordStrength(request.password());
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE, "An account with this email already exists");
         }
@@ -174,10 +183,15 @@ public class AuthService {
             }
             MfaSecret mfaSecret = mfaSecretRepository.findByUserId(user.getId())
                     .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR, "MFA configuration missing"));
+            String submitted = request.mfaCode().trim();
             String secret = aesEncryptionService.decrypt(mfaSecret.getEncryptedSecret());
-            if (!totpService.verifyCode(secret, request.mfaCode().trim())) {
-                auditService.logFailure(user.getId(), user.getEmail(), "LOGIN_MFA", "USER", user.getId().toString(), "Invalid MFA code");
-                throw new BusinessException(ErrorCode.INVALID_MFA_CODE, "Invalid MFA verification code");
+            var matchedBucket = totpService.verifyCodeWithBucket(secret, submitted, mfaSecret.getLastUsedBucket());
+            if (matchedBucket.isPresent()) {
+                mfaSecret.setLastUsedBucket(matchedBucket.getAsLong());
+                mfaSecretRepository.save(mfaSecret);
+            } else if (!consumeRecoveryCode(user.getId(), submitted)) {
+                auditService.logFailure(user.getId(), user.getEmail(), "LOGIN_MFA", "USER", user.getId().toString(), "Invalid or replayed MFA code");
+                throw new BusinessException(ErrorCode.INVALID_MFA_CODE, "Invalid or already used MFA code");
             }
         }
 
@@ -288,6 +302,7 @@ public class AuthService {
         }
         User user = userRepository.findById(token.getUserId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "User not found"));
+        validatePasswordStrength(request.newPassword());
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         user.setFailedLoginAttempts(0);
@@ -334,20 +349,45 @@ public class AuthService {
     }
 
     @Transactional
-    public void verifyAndEnableMfa(UUID userId, String code) {
+    public MfaEnableResponse verifyAndEnableMfa(UUID userId, String code) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "User not found"));
         MfaSecret mfaSecret = mfaSecretRepository.findByUserId(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "MFA enrollment not found"));
         String secret = aesEncryptionService.decrypt(mfaSecret.getEncryptedSecret());
-        if (!totpService.verifyCode(secret, code)) {
+        var matchedBucket = totpService.verifyCodeWithBucket(secret, code, mfaSecret.getLastUsedBucket());
+        if (matchedBucket.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_MFA_CODE, "Invalid TOTP verification code");
         }
         mfaSecret.setVerified(true);
+        mfaSecret.setLastUsedBucket(matchedBucket.getAsLong());
         mfaSecretRepository.save(mfaSecret);
         user.setMfaEnabled(true);
         userRepository.save(user);
-        auditService.logSuccess(userId, user.getEmail(), "MFA_ENABLED", "USER", userId.toString(), "TOTP MFA enabled");
+        List<String> recoveryCodes = generateAndStoreRecoveryCodes(userId);
+        auditService.logSuccess(userId, user.getEmail(), "MFA_ENABLED", "USER", userId.toString(), "TOTP MFA enabled with recovery codes");
+        return new MfaEnableResponse(recoveryCodes);
+    }
+
+    @Transactional
+    public MfaEnableResponse regenerateRecoveryCodes(UUID userId, String code) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "User not found"));
+        if (!user.isMfaEnabled()) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, "MFA must be enabled to regenerate recovery codes");
+        }
+        MfaSecret mfaSecret = mfaSecretRepository.findByUserId(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "MFA is not configured"));
+        String secret = aesEncryptionService.decrypt(mfaSecret.getEncryptedSecret());
+        var matchedBucket = totpService.verifyCodeWithBucket(secret, code, mfaSecret.getLastUsedBucket());
+        if (matchedBucket.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_MFA_CODE, "Invalid TOTP verification code");
+        }
+        mfaSecret.setLastUsedBucket(matchedBucket.getAsLong());
+        mfaSecretRepository.save(mfaSecret);
+        List<String> recoveryCodes = generateAndStoreRecoveryCodes(userId);
+        auditService.logSuccess(userId, user.getEmail(), "MFA_RECOVERY_REGENERATED", "USER", userId.toString(), "MFA recovery codes regenerated");
+        return new MfaEnableResponse(recoveryCodes);
     }
 
     @Transactional
@@ -357,13 +397,64 @@ public class AuthService {
         MfaSecret mfaSecret = mfaSecretRepository.findByUserId(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "MFA is not configured"));
         String secret = aesEncryptionService.decrypt(mfaSecret.getEncryptedSecret());
-        if (!totpService.verifyCode(secret, code)) {
+        var matchedBucket = totpService.verifyCodeWithBucket(secret, code, mfaSecret.getLastUsedBucket());
+        if (matchedBucket.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_MFA_CODE, "Invalid TOTP verification code");
         }
         user.setMfaEnabled(false);
         userRepository.save(user);
+        mfaRecoveryCodeRepository.deleteByUserId(userId);
         mfaSecretRepository.delete(mfaSecret);
         auditService.logSuccess(userId, user.getEmail(), "MFA_DISABLED", "USER", userId.toString(), "TOTP MFA disabled");
+    }
+
+    private List<String> generateAndStoreRecoveryCodes(UUID userId) {
+        mfaRecoveryCodeRepository.deleteByUserId(userId);
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        List<String> plainCodes = new java.util.ArrayList<>(8);
+        List<MfaRecoveryCode> entities = new java.util.ArrayList<>(8);
+        for (int i = 0; i < 8; i++) {
+            StringBuilder sb = new StringBuilder();
+            for (int c = 0; c < 12; c++) {
+                if (c > 0 && c % 4 == 0) sb.append('-');
+                sb.append(alphabet.charAt(secureRandom.nextInt(alphabet.length())));
+            }
+            String plain = sb.toString();
+            plainCodes.add(plain);
+            MfaRecoveryCode entity = new MfaRecoveryCode();
+            entity.setUserId(userId);
+            entity.setCodeHash(sha256(plain));
+            entities.add(entity);
+        }
+        mfaRecoveryCodeRepository.saveAll(entities);
+        return plainCodes;
+    }
+
+    private boolean consumeRecoveryCode(UUID userId, String submittedCode) {
+        String normalized = submittedCode.trim().toUpperCase();
+        String hash = sha256(normalized);
+        List<MfaRecoveryCode> activeCodes = mfaRecoveryCodeRepository.findByUserIdAndUsedFalse(userId);
+        for (MfaRecoveryCode rc : activeCodes) {
+            if (MessageDigest.isEqual(
+                    rc.getCodeHash().getBytes(StandardCharsets.UTF_8),
+                    hash.getBytes(StandardCharsets.UTF_8))) {
+                rc.setUsed(true);
+                rc.setUsedAt(Instant.now());
+                mfaRecoveryCodeRepository.save(rc);
+                auditService.logSuccess(userId, null, "MFA_RECOVERY_CODE_USED", "USER", userId.toString(), "Single-use MFA recovery code consumed");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void validatePasswordStrength(String password) {
+        if (password == null || password.length() < 8 || password.length() > 100) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Password must be between 8 and 100 characters");
+        }
+        if (COMMON_WEAK_PASSWORDS.contains(password.toLowerCase())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Password is too common. Please choose a stronger password");
+        }
     }
 
     public List<SessionView> listActiveSessions(UUID userId) {

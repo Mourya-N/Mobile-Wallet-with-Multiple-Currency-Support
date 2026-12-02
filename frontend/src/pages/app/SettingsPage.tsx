@@ -34,6 +34,7 @@ export const SettingsPage: React.FC = () => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [mfaEnrollment, setMfaEnrollment] = useState<{ secret: string; otpAuthUri: string } | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [totpCode, setTotpCode] = useState('');
 
   useEffect(() => {
@@ -84,13 +85,15 @@ export const SettingsPage: React.FC = () => {
   });
 
   const verifyMfa = useMutation({
-    mutationFn: async () => apiClient.post('/auth/mfa/verify', { code: totpCode }),
-    onSuccess: async () => {
+    mutationFn: async () =>
+      (await apiClient.post<ApiResponse<{ recoveryCodes: string[] }>>('/auth/mfa/verify', { code: totpCode })).data.data,
+    onSuccess: async (data) => {
       setMfaEnrollment(null);
       setTotpCode('');
+      setRecoveryCodes(data?.recoveryCodes || null);
       await refreshUser();
       queryClient.invalidateQueries({ queryKey: ['profile'] });
-      showToast('TOTP 2FA enabled!', 'success');
+      showToast('TOTP 2FA enabled! Save your recovery codes.', 'success');
     },
     onError: (err) => showToast(extractErrorMessage(err), 'error'),
   });
@@ -185,6 +188,14 @@ export const SettingsPage: React.FC = () => {
             )
           ) : (
             <div className="space-y-3">
+              {recoveryCodes && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  <p className="font-semibold">One-Time MFA Recovery Codes (save these securely now):</p>
+                  <div className="mt-2 grid grid-cols-2 gap-1 font-mono">
+                    {recoveryCodes.map((c) => <span key={c}>{c}</span>)}
+                  </div>
+                </div>
+              )}
               <Input label="Enter 6-Digit Code to Disable 2FA" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} maxLength={6} />
               <Button variant="danger" onClick={() => disableMfa.mutate()} loading={disableMfa.isPending}>Disable 2FA</Button>
             </div>

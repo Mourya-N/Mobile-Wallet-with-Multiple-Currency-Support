@@ -30,7 +30,8 @@ public class TransactionController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(transactionService.listUserTransactions(
-                principal.userId(), type, status, currency, search, page, size));
+                principal.userId(), type, status, currency, search,
+                PageResponse.clampPage(page), PageResponse.clampSize(size)));
     }
 
     @GetMapping("/{id}")

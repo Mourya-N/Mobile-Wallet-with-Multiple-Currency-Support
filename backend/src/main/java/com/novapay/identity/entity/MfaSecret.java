@@ -20,6 +20,9 @@ public class MfaSecret extends BaseEntity {
     @Column(nullable = false)
     private boolean verified = false;
 
+    @Column(name = "last_used_bucket")
+    private Long lastUsedBucket;
+
     @PrePersist
     void initId() {
         if (id == null) id = UUID.randomUUID();
@@ -33,4 +36,6 @@ public class MfaSecret extends BaseEntity {
     public void setEncryptedSecret(String encryptedSecret) { this.encryptedSecret = encryptedSecret; }
     public boolean isVerified() { return verified; }
     public void setVerified(boolean verified) { this.verified = verified; }
+    public Long getLastUsedBucket() { return lastUsedBucket; }
+    public void setLastUsedBucket(Long lastUsedBucket) { this.lastUsedBucket = lastUsedBucket; }
 }

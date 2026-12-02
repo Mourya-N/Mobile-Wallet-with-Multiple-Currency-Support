@@ -3,6 +3,7 @@ package com.novapay.identity.service;
 import com.novapay.users.entity.Role;
 import com.novapay.users.entity.User;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +19,10 @@ import java.util.UUID;
 
 @Service
 public class JwtService {
+
+    public static final String ISSUER = "novapay-api";
+    public static final String AUDIENCE = "novapay-web";
+    public static final String TOKEN_TYPE_ACCESS = "access";
 
     private final SecretKey signingKey;
     private final long accessTokenExpirationMs;
@@ -39,21 +44,34 @@ public class JwtService {
         Instant now = Instant.now();
         List<String> roles = user.getRoles().stream().map(Role::getName).toList();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
+                .issuer(ISSUER)
+                .audience().add(AUDIENCE).and()
                 .subject(user.getId().toString())
+                .claim("typ", TOKEN_TYPE_ACCESS)
                 .claim("email", user.getEmail())
                 .claim("roles", roles)
+                .notBefore(Date.from(now.minusSeconds(5)))
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(accessTokenExpirationMs)))
-                .signWith(signingKey)
+                .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
     }
 
     public Claims parseToken(String token) {
-        return Jwts.parser()
+        Claims claims = Jwts.parser()
                 .verifyWith(signingKey)
+                .requireIssuer(ISSUER)
+                .requireAudience(AUDIENCE)
+                .require("typ", TOKEN_TYPE_ACCESS)
+                .clockSkewSeconds(5)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+        if (claims.getSubject() == null || claims.getExpiration() == null) {
+            throw new JwtException("Missing required JWT claims");
+        }
+        return claims;
     }
 
     public UUID extractUserId(Claims claims) {
@@ -64,4 +82,3 @@ public class JwtService {
         return accessTokenExpirationMs / 1000L;
     }
 }
-
