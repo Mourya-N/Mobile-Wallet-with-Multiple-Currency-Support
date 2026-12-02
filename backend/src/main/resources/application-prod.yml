@@ -1,0 +1,14 @@
+novapay:
+  security:
+    cookie:
+      secure: true
+      same-site: Strict
+  integrations:
+    fixer:
+      allow-dev-fallback: false
+    razorpay:
+      sandbox-mode: false
+logging:
+  level:
+    root: INFO
+    com.novapay: INFO

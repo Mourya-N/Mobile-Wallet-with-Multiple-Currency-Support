@@ -1,0 +1,14 @@
+_format_version: "3.0"
+services:
+  - name: novapay-backend
+    url: http://backend:8080
+    routes:
+      - name: novapay-api
+        paths:
+          - /api/v1
+        strip_path: false
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local

@@ -1,0 +1,11 @@
+spring:
+  jpa:
+    show-sql: false
+
+novapay:
+  jwt:
+    cookie-secure: false
+  fixer:
+    dev-fallback-enabled: true
+  razorpay:
+    dev-simulator-enabled: true

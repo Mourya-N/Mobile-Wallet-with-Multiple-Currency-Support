@@ -1,0 +1,16 @@
+ALTER TABLE financial_transactions ALTER COLUMN wallet_id DROP NOT NULL;
+ALTER TABLE financial_transactions ALTER COLUMN direction DROP NOT NULL;
+
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS target_currency VARCHAR(3);
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS target_amount NUMERIC(19, 4);
+ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC(19, 8);
+
+ALTER TABLE payment_webhook_events ADD COLUMN IF NOT EXISTS processed_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS replaced_by_token_id UUID;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo_url VARCHAR(500);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference VARCHAR(20) NOT NULL DEFAULT 'light';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_transactions BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_security BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS destination_type VARCHAR(40) NOT NULL DEFAULT 'BANK_ACCOUNT';
